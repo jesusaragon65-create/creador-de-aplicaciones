@@ -51,7 +51,8 @@ const TABLAS = [
 
 async function conectar(env) {
   const pool = mysql.createPool({
-    host: env.DB_HOST || '127.0.0.1', port: +env.DB_PORT || 3306,
+    // En Hostinger «localhost» puede ir por IPv6, donde el usuario no tiene permiso.
+    host: !env.DB_HOST || env.DB_HOST === 'localhost' ? '127.0.0.1' : env.DB_HOST, port: +env.DB_PORT || 3306,
     database: env.DB_NAME, user: env.DB_USER, password: env.DB_PASSWORD,
     connectionLimit: 8, charset: 'utf8mb4',
   });

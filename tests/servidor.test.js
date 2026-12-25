@@ -1,6 +1,6 @@
 // Prueba el servidor completo. Necesita una base de datos vacía SOLO para pruebas, cuyo nombre acabe en _test:
 // DB_PORT=3306 DB_NAME=creador_test DB_USER=... DB_PASSWORD=... node tests/servidor.test.js
-const assert = require('assert'), net = require('net'), { chromium } = require('playwright'), { crear } = require('../server'), D = require('../server/datos');
+const assert = require('assert'), net = require('net'), { chromium } = require('playwright'), { crear } = require('../server/app'), D = require('../server/datos');
 const env = { DB_HOST: '127.0.0.1', DB_PORT: 3399, DB_NAME: 'creador_test', DB_USER: 'prueba', DB_PASSWORD: 'prueba', ...process.env };
 if (!/_test$/.test(env.DB_NAME)) { console.error('Por seguridad, la base de datos de pruebas debe acabar en _test.'); process.exit(1); }
 const eq = assert.deepEqual, correos = []; let mal = 0, ipn = 1;
