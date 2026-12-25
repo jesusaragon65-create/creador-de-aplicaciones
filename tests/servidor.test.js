@@ -67,5 +67,13 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
       await o.reload(); await o.evaluate(() => { location.hash = 'mis-apps'; }); await o.waitForFunction(() => /Casa Paco/.test(document.querySelector('#mis').textContent)); assert(!/A medias/.test(await o.innerText('#mis'))); eq(js, []);
     } finally { await b.close(); } });
   await caso('retirar la app y borrar la cuenta lo borra todo', async () => { await A('POST', `/api/apps/${id}/publicar`, { on: 0 }); eq((await cliente()('GET', '/a/' + slug)).s, 404); eq((await A('DELETE', '/api/me')).s, 200); const [[r]] = await m.query("SELECT (SELECT COUNT(*) FROM apps a LEFT JOIN cuentas c ON c.id=a.cuenta_id WHERE c.id IS NULL)+(SELECT COUNT(*) FROM cuentas WHERE email='a@ejemplo.es') n"); eq(Number(r.n), 0); eq((await cliente()('GET', '/a/tienda')).s, 404); });
+  await caso('solo con invitación, y www redirige', async () => {
+    const x = await crear({ ...env, APP_URL: 'https://ejemplo.es', INVITACION: 'codigo-1', SMTP_HOST: '' }), s = await new Promise(r => { const s = x.app.listen(0, '127.0.0.1', () => r(s)); }), u = 'http://127.0.0.1:' + s.address().port;
+    const alta = b => fetch(u + '/api/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'inv@ejemplo.es', password: 'clave-larga-5', ...b }) });
+    for (const b of [{}, { invitacion: 'otro' }, { invitacion: ['codigo-1'] }]) eq((await alta(b)).status, 403); const r = await alta({ invitacion: 'codigo-1' }); eq(r.status, 200); assert(/Secure/.test(r.headers.get('set-cookie')));
+    const h = await fetch(u + '/'); eq(h.headers.get('x-robots-tag'), 'noindex');
+    const w = await new Promise(r => require('http').get(u + '/a/x', { headers: { host: 'www.ejemplo.es' } }, r)); eq([w.statusCode, w.headers.location], [308, 'https://ejemplo.es/a/x']); w.resume();
+    const b = await chromium.launch(); try { const p = await b.newPage(); await p.route(/googleapis|gstatic/, r => r.abort()); await p.goto(u + '/?i=codigo-1'); eq(await p.evaluate(() => [localStorage.getItem('creador-invitacion'), location.search]), ['codigo-1', '']); } finally { await b.close(); }
+    s.close(); await x.db.end(); });
   srv.close(); smtp.close(); await db.end(); await m.end(); process.exit(mal ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

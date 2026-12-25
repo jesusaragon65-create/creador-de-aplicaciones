@@ -22,7 +22,11 @@ async function crear(env = process.env) {
   if (!inicio.includes('data-api>')) throw Error('index.html ha cambiado: no se puede activar el servidor.');
 
   app.disable('x-powered-by'); app.set('trust proxy', 1);
+  // Con INVITACION puesta, solo se crean cuentas desde el enlace /?i=CODIGO y los buscadores no guardan la web.
+  const invita = (env.INVITACION || '').trim(), sinWww = new URL(URL_BASE).host;
   app.use((req, res, sig) => {
+    if (req.get('host') === 'www.' + sinWww) return res.redirect(308, URL_BASE + req.originalUrl);
+    if (invita) res.set('X-Robots-Tag', 'noindex');
     res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
       'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
     if (segura) res.set('Strict-Transport-Security', 'max-age=31536000');
@@ -49,6 +53,7 @@ async function crear(env = process.env) {
 
   api.post('/register', corto, async (req, res) => {
     const email = correoDe(req.body), clave = claveDe(req.body); tope('alta' + req.ip, 10, 60);
+    if (invita && huella(D.txt(req.body.invitacion, 100)) !== huella(invita)) throw new Aviso('Todavía estamos en pruebas y solo se entra con invitación. Tu app queda guardada en este navegador.', 403);
     let r; try { r = await q('INSERT INTO cuentas (email,clave) VALUES (?,?)', [email, await cifrar(clave)]); } catch (e) { if (e.code === 'ER_DUP_ENTRY') throw new Aviso('Ya hay una cuenta con ese correo. Prueba a entrar.', 409); throw e; }
     await abrir(res, r.insertId); res.json({ email });
   });
