@@ -18,8 +18,9 @@ async function crear(env = process.env) {
   const URL_BASE = (env.APP_URL || 'http://localhost:' + (env.PORT || 3000)).replace(/\/+$/, ''), segura = URL_BASE.startsWith('https:');
   const q = async (sql, v) => (await db.execute(sql, v))[0];
   const FALSA = await cifrar(crypto.randomBytes(16).toString('hex'));
-  const inicio = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace('<html lang="es">', '<html lang="es" data-api>');
-  if (!inicio.includes('data-api>')) throw Error('index.html ha cambiado: no se puede activar el servidor.');
+  const legal = require('./legal')(env);
+  const inicio = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace('<html lang="es">', `<html lang="es" data-api${legal ? ' data-legal' : ''}>`);
+  if (!inicio.includes('data-api')) throw Error('index.html ha cambiado: no se puede activar el servidor.');
 
   app.disable('x-powered-by'); app.set('trust proxy', 1);
   // Con INVITACION puesta, solo se crean cuentas desde el enlace /?i=CODIGO y los buscadores no guardan la web.
@@ -153,6 +154,7 @@ async function crear(env = process.env) {
 
   // ---------- Páginas ----------
   app.get('/', (req, res) => res.set({ 'Cache-Control': 'no-cache', 'Content-Security-Policy': res.get('Content-Security-Policy').replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") }).type('html').send(inicio));
+  if (legal) app.get(['/aviso-legal', '/privacidad', '/condiciones'], (req, res) => res.send(legal[req.path.replace(/\//g, '').toLowerCase()]));
   app.get('/clave', (req, res) => res.set('Referrer-Policy', 'no-referrer').send(P.tarjeta('Cambia tu contraseña', '<form class="fin"><label>Contraseña nueva<input name="password" type="password" minlength="10" maxlength="200" autocomplete="new-password" required></label><p class="nota">Mínimo 10 caracteres.</p><p class="error" role="alert"></p><button class="cta">Guardar</button></form><script src="/estatico/clave.js" defer></script>')));
   app.use((req, res) => res.status(404).send(P.tarjeta('Esta página no existe', '<p><a href="/">Ir al inicio</a></p>')));
   app.use((e, req, res, sig) => {
