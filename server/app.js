@@ -18,7 +18,14 @@ async function crear(env = process.env) {
   const URL_BASE = (env.APP_URL || 'http://localhost:' + (env.PORT || 3000)).replace(/\/+$/, ''), segura = URL_BASE.startsWith('https:');
   const q = async (sql, v) => (await db.execute(sql, v))[0];
   const FALSA = await cifrar(crypto.randomBytes(16).toString('hex'));
-  const legal = require('./legal')(env);
+  const publicar = async (a, on) => {
+    if (on && !a.slug) {
+      const s = a.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || 'app';
+      for (let i = 0; ; i++) try { await q('UPDATE apps SET slug=? WHERE id=? AND slug IS NULL', [i ? s + '-' + (i < 5 ? i + 1 : crypto.randomBytes(3).toString('hex')) : s, a.id]); break; } catch (e) { if (e.code !== 'ER_DUP_ENTRY' || i > 9) throw e; }
+    }
+    await q('UPDATE apps SET publicada=? WHERE id=?', [on ? 1 : 0, a.id]);
+  };
+  const cobro = require('./cobro')(env, q, URL_BASE, publicar), legal = require('./legal')(env, cobro);
   const inicio = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace('<html lang="es">', `<html lang="es" data-api${legal ? ' data-legal' : ''}>`);
   if (!inicio.includes('data-api')) throw Error('index.html ha cambiado: no se puede activar el servidor.');
 
@@ -67,7 +74,7 @@ async function crear(env = process.env) {
   });
   api.post('/logout', async (req, res) => { const f = cookie(req); if (f) await q('DELETE FROM sesiones WHERE ficha=?', [huella(f)]); res.clearCookie('sesion', opc); res.json({}); });
   api.get('/me', async (req, res) => { const u = await quien(req); res.json(u ? { email: u.email } : {}); });
-  api.delete('/me', dentro, async (req, res) => { await q('DELETE FROM cuentas WHERE id=?', [req.u.id]); res.clearCookie('sesion', opc); res.json({}); });
+  api.delete('/me', dentro, async (req, res) => { for (const a of await q('SELECT id FROM apps WHERE cuenta_id=?', [req.u.id])) await cobro.cerrar(a.id); await q('DELETE FROM cuentas WHERE id=?', [req.u.id]); res.clearCookie('sesion', opc); res.json({}); });
   api.post('/olvide', corto, async (req, res) => {
     const email = correoDe(req.body); if (!correo.activo) throw new Aviso('Recuperar la contraseña por correo todavía no está activado.', 503);
     tope('olv' + req.ip, 10, 60); tope('olv' + email, 3, 60);
@@ -84,22 +91,21 @@ async function crear(env = process.env) {
 
   // ---------- Apps del negocio ----------
   const mia = async req => { const a = /^\d{1,9}$/.test(req.params.id) && (await q('SELECT * FROM apps WHERE id=? AND cuenta_id=?', [req.params.id, req.u.id]))[0]; if (!a) throw new Aviso('No encontramos esa app.', 404); return a; };
-  api.get('/apps', dentro, async (req, res) => res.json((await q("SELECT a.id,a.nombre,a.color,a.slug,a.publicada,(SELECT COUNT(*) FROM solicitudes s WHERE s.app_id=a.id AND s.estado='nueva') nuevas FROM apps a WHERE a.cuenta_id=? ORDER BY a.cambiada DESC,a.id DESC", [req.u.id])).map(a => ({ id: a.id, name: a.nombre, color: a.color, slug: a.slug, published: !!a.publicada, nuevas: Number(a.nuevas) }))));
+  api.get('/apps', dentro, async (req, res) => res.json((await q("SELECT a.id,a.nombre,a.color,a.slug,a.publicada,(SELECT COUNT(*) FROM solicitudes s WHERE s.app_id=a.id AND s.estado='nueva') nuevas,p.estado pago,p.suscripcion,p.fin FROM apps a LEFT JOIN pagos p ON p.app_id=a.id WHERE a.cuenta_id=? ORDER BY a.cambiada DESC,a.id DESC", [req.u.id])).map(a => ({ id: a.id, name: a.nombre, color: a.color, slug: a.slug, published: !!a.publicada, nuevas: Number(a.nuevas), pago: a.pago || '', alta: !!a.suscripcion, fin: !!a.fin }))));
   api.post('/apps', dentro, grande, async (req, res) => {
     const d = D.limpiar(req.body?.data); if ((await q('SELECT COUNT(*) n FROM apps WHERE cuenta_id=?', [req.u.id]))[0].n >= 20) throw new Aviso('Has llegado al máximo de 20 apps. Borra alguna para crear otra.');
     res.json({ id: (await q('INSERT INTO apps (cuenta_id,nombre,color,datos) VALUES (?,?,?,?)', [req.u.id, d.name, d.color, JSON.stringify(d)])).insertId });
   });
   api.get('/apps/:id', dentro, async (req, res) => { const a = await mia(req); res.json({ id: a.id, data: JSON.parse(a.datos) }); });
   api.put('/apps/:id', dentro, grande, async (req, res) => { const a = await mia(req), d = D.limpiar(req.body?.data); await q('UPDATE apps SET nombre=?,color=?,datos=? WHERE id=?', [d.name, d.color, JSON.stringify(d), a.id]); res.json({ id: a.id }); });
-  api.delete('/apps/:id', dentro, async (req, res) => { const a = await mia(req); await q('DELETE FROM apps WHERE id=?', [a.id]); res.json({}); });
+  api.delete('/apps/:id', dentro, async (req, res) => { const a = await mia(req); await cobro.cerrar(a.id); await q('DELETE FROM apps WHERE id=?', [a.id]); res.json({}); });
   api.post('/apps/:id/publicar', dentro, corto, async (req, res) => {
-    const a = await mia(req), on = req.body?.on ? 1 : 0;
-    if (on && !a.slug) {
-      const s = a.nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '') || 'app';
-      for (let i = 0; ; i++) try { await q('UPDATE apps SET slug=? WHERE id=?', [i ? s + '-' + (i < 5 ? i + 1 : crypto.randomBytes(3).toString('hex')) : s, a.id]); break; } catch (e) { if (e.code !== 'ER_DUP_ENTRY' || i > 9) throw e; }
-    }
-    await q('UPDATE apps SET publicada=? WHERE id=?', [on, a.id]); res.json({ published: !!on });
+    const a = await mia(req), on = req.body?.on ? 1 : 0; if (on && !a.publicada && !await cobro.puede(a.id)) throw new Aviso('Falta el pago para publicar esta app.', 402);
+    await publicar(a, on); res.json({ published: !!on });
   });
+  api.post('/apps/:id/pagar', dentro, corto, async (req, res) => { const a = await mia(req); tope('pag' + req.u.id, 20, 10); res.json(await cobro.pagar(a, req.u.email)); });
+  api.post('/apps/:id/portal', dentro, corto, async (req, res) => { const a = await mia(req); tope('pag' + req.u.id, 20, 10); res.json(await cobro.portal(a)); });
+  api.post('/pagos/confirmar', dentro, corto, async (req, res) => { tope('pag' + req.u.id, 20, 10); res.json(await cobro.confirmar(D.txt(req.body?.sesion, 220), async id => !!(await q('SELECT id FROM apps WHERE id=? AND cuenta_id=?', [id, req.u.id]))[0])); });
   api.get('/apps/:id/qr.png', dentro, async (req, res) => { const a = await mia(req); if (!a.slug) throw new Aviso('Publica la app para tener su código QR.', 404); res.type('png').send(await QR.toBuffer(`${URL_BASE}/a/${a.slug}`, { width: 800, margin: 2, errorCorrectionLevel: 'M' })); });
   api.get('/apps/:id/solicitudes', dentro, async (req, res) => { const a = await mia(req); res.json(await q("SELECT id,tipo kind,dia day,hora hour,nombre name,telefono phone,detalle detail,estado status FROM solicitudes WHERE app_id=? ORDER BY estado<>'nueva', IF(estado='nueva',COALESCE(dia,'0000'),''), IF(estado='nueva',hora,''), id DESC LIMIT 300", [a.id])); });
   api.put('/solicitudes/:id', dentro, corto, async (req, res) => {
@@ -152,8 +158,11 @@ async function crear(env = process.env) {
     res.json({ resumen: [cuando, detalle].filter(Boolean).join('\n') });
   });
 
+  // ---------- Avisos de Stripe ----------
+  app.post('/stripe/aviso', express.raw({ type: 'application/json', limit: '1mb' }), async (req, res) => { if (!Buffer.isBuffer(req.body)) throw new Aviso('Aviso vacío.'); await cobro.aviso(req.body, req.get('stripe-signature')); res.json({}); });
+
   // ---------- Páginas ----------
-  app.get('/', (req, res) => res.set({ 'Cache-Control': 'no-cache', 'Content-Security-Policy': res.get('Content-Security-Policy').replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") }).type('html').send(inicio));
+  app.get('/', (req, res) => res.set({ 'Cache-Control': 'no-cache', 'Content-Security-Policy': res.get('Content-Security-Policy').replace("script-src 'self'", "script-src 'self' 'unsafe-inline'") }).type('html').send(cobro.activo ? inicio.replace(' data-api', ` data-api data-cobro="${cobro.modo}" data-alta="${cobro.alta()}"`) : inicio));
   if (legal) app.get(['/aviso-legal', '/privacidad', '/condiciones'], (req, res) => res.send(legal[req.path.replace(/\//g, '').toLowerCase()]));
   app.get('/clave', (req, res) => res.set('Referrer-Policy', 'no-referrer').send(P.tarjeta('Cambia tu contraseña', '<form class="fin"><label>Contraseña nueva<input name="password" type="password" minlength="10" maxlength="200" autocomplete="new-password" required></label><p class="nota">Mínimo 10 caracteres.</p><p class="error" role="alert"></p><button class="cta">Guardar</button></form><script src="/estatico/clave.js" defer></script>')));
   app.use((req, res) => res.status(404).send(P.tarjeta('Esta página no existe', '<p><a href="/">Ir al inicio</a></p>')));

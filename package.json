@@ -6,7 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node tests/errores.test.js && node tests/servidor.test.js"
+    "test": "node tests/errores.test.js && node tests/servidor.test.js && node tests/cobro.test.js"
   },
   "engines": { "node": ">=20.12" },
   "dependencies": {

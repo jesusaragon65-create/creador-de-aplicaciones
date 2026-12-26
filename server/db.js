@@ -47,6 +47,15 @@ const TABLAS = [
     INDEX (app_id, dia, hora),
     FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
   )`,
+  `CREATE TABLE IF NOT EXISTS pagos (
+    app_id INT UNSIGNED PRIMARY KEY,
+    cliente VARCHAR(80),
+    suscripcion VARCHAR(80),
+    sesion VARCHAR(220),
+    estado VARCHAR(20) NOT NULL DEFAULT '',
+    fin TINYINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (app_id) REFERENCES apps(id) ON DELETE CASCADE
+  )`,
 ];
 
 async function conectar(env) {

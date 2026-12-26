@@ -11,7 +11,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
   const smtp = net.createServer(s => { let datos = false, t = ''; s.on('error', () => {}); s.write('220 x\r\n'); s.on('data', b => { for (const l of b.toString().split('\r\n')) { if (datos) { if (l === '.') { datos = false; correos.push(t); t = ''; s.write('250 ok\r\n'); } else t += l + '\n'; } else if (/^DATA/i.test(l)) { datos = true; s.write('354 .\r\n'); } else if (/^QUIT/i.test(l)) s.end('221 x\r\n'); else if (l) s.write('250 ok\r\n'); } }); });
   await new Promise(r => smtp.listen(0, '127.0.0.1', r));
   const m = await require('mysql2/promise').createConnection({ host: env.DB_HOST, port: env.DB_PORT, database: env.DB_NAME, user: env.DB_USER, password: env.DB_PASSWORD });
-  await m.query('SET FOREIGN_KEY_CHECKS=0'); for (const t of ['solicitudes', 'apps', 'recuperaciones', 'sesiones', 'cuentas']) await m.query('DROP TABLE IF EXISTS ' + t); await m.query('SET FOREIGN_KEY_CHECKS=1');
+  await m.query('SET FOREIGN_KEY_CHECKS=0'); for (const t of ['pagos', 'solicitudes', 'apps', 'recuperaciones', 'sesiones', 'cuentas']) await m.query('DROP TABLE IF EXISTS ' + t); await m.query('SET FOREIGN_KEY_CHECKS=1');
   const puerto = 34000 + Math.floor(Math.random() * 2000), url = 'http://127.0.0.1:' + puerto;
   const { app, db } = await crear({ ...env, PORT: puerto, APP_URL: url, SMTP_HOST: '127.0.0.1', SMTP_PORT: smtp.address().port, SMTP_FROM: 'avisos@ejemplo.es' });
   const srv = await new Promise(r => { const s = app.listen(puerto, '127.0.0.1', () => r(s)); });
